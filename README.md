@@ -51,6 +51,7 @@ Both HTTP transports are served by the same server on port 3000. The file-based 
 
 Recent stability improvements:
 
+- Electronics API classes are resolved at runtime, so classes Fusion renamed or removed (such as `adsk.electron.EcadDocument`) no longer break `execute_fusion_api`, `inspect_fusion_object` or the resources.
 - Compatible with the MCP Python SDK 2.x (`MCPServer`) as well as 1.x (`FastMCP`).
 - Fusion's bundled Python ships without `python3.dll`, so `abi3` wheels such as `cryptography` (required by `mcp` 2.x) fail with `DLL load failed`. The installer and the add-in now provide the matching `python3.dll` automatically (copied from a local CPython of the same minor version, or taken from the official python.org embeddable package).
 
@@ -107,6 +108,10 @@ Recent stability improvements:
 - `export_sketch_dxf`
 - `export_design_file`
 - `export_active_drawing_pdf`
+
+### Visual feedback
+
+- `capture_viewport`: returns the active viewport as a PNG image, optionally from a standard view (`iso`, `top`, `front`, ...).
 
 ### Generic bridge tools
 

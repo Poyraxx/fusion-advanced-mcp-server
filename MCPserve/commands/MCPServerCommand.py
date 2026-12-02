@@ -9,6 +9,34 @@ try:
     HAS_ELECTRON_API = True
 except Exception:
     HAS_ELECTRON_API = False
+
+
+def electron_cast(*class_names):
+    """Return a safe caster for the first adsk.electron classes that exist in this Fusion build.
+
+    Fusion renames/removes electronics API classes between releases (for example EcadDocument),
+    so never reference them directly: a missing class must not break unrelated tools.
+    """
+    classes = []
+    if HAS_ELECTRON_API:
+        for name in class_names:
+            cls = getattr(adsk.electron, name, None)
+            if cls is not None and hasattr(cls, "cast"):
+                classes.append(cls)
+
+    def caster(value):
+        if value is None:
+            return None
+        for cls in classes:
+            try:
+                result = cls.cast(value)
+            except Exception:
+                result = None
+            if result:
+                return result
+        return None
+
+    return caster
 import os
 import sys
 import traceback
@@ -114,6 +142,7 @@ TOOL_METADATA = [
     {"name": "activate_electronics_document", "description": "Activate an already open electronics schematic, board, library, or related project files by name"},
     {"name": "export_electronics_file", "description": "Export the active electronics design as EAGLE SCH, BRD, or LBR"},
     {"name": "execute_text_command", "description": "Run a Fusion text command directly through the active application"},
+    {"name": "capture_viewport", "description": "Capture the active Fusion viewport as an image, optionally from a standard view"},
     {"name": "inspect_fusion_object", "description": "Inspect any live Fusion API object by Python path and list its members"},
     {"name": "execute_fusion_api", "description": "Execute arbitrary Python against the live Fusion API with design, drawing, and CAM context"},
     {"name": "execute_electronics_api", "description": "Execute arbitrary Python against the live Fusion Electronics API with schematic, board, library, and design context"},
@@ -1002,41 +1031,41 @@ def get_active_electronics_context(doc=None, active_product=None):
         except Exception:
             active = None
 
-    ecad_document = safe_electron_cast(adsk.electron.EcadDocument.cast, active) if HAS_ELECTRON_API else None
-    ecad_design = safe_electron_cast(adsk.electron.EcadDesign.cast, active) if HAS_ELECTRON_API else None
-    schematic = safe_electron_cast(adsk.electron.Schematic.cast, active) if HAS_ELECTRON_API else None
-    board = safe_electron_cast(adsk.electron.Board.cast, active) if HAS_ELECTRON_API else None
-    library = safe_electron_cast(adsk.electron.Library.cast, active) if HAS_ELECTRON_API else None
+    ecad_document = safe_electron_cast(electron_cast("EcadDocument", "EcadDesignDocument", "SchematicDocument", "BoardDocument", "LibraryDocument"), active) if HAS_ELECTRON_API else None
+    ecad_design = safe_electron_cast(electron_cast("EcadDesign"), active) if HAS_ELECTRON_API else None
+    schematic = safe_electron_cast(electron_cast("Schematic"), active) if HAS_ELECTRON_API else None
+    board = safe_electron_cast(electron_cast("Board"), active) if HAS_ELECTRON_API else None
+    library = safe_electron_cast(electron_cast("Library"), active) if HAS_ELECTRON_API else None
 
     if HAS_ELECTRON_API:
-        ecad_document = ecad_document or first_electronics_product(products, adsk.electron.EcadDocument.cast)
-        ecad_design = ecad_design or first_electronics_product(products, adsk.electron.EcadDesign.cast)
-        schematic = schematic or first_electronics_product(products, adsk.electron.Schematic.cast)
-        board = board or first_electronics_product(products, adsk.electron.Board.cast)
-        library = library or first_electronics_product(products, adsk.electron.Library.cast)
+        ecad_document = ecad_document or first_electronics_product(products, electron_cast("EcadDocument", "EcadDesignDocument", "SchematicDocument", "BoardDocument", "LibraryDocument"))
+        ecad_design = ecad_design or first_electronics_product(products, electron_cast("EcadDesign"))
+        schematic = schematic or first_electronics_product(products, electron_cast("Schematic"))
+        board = board or first_electronics_product(products, electron_cast("Board"))
+        library = library or first_electronics_product(products, electron_cast("Library"))
 
     base_name = get_document_base_name(doc)
     if HAS_ELECTRON_API and not is_blank(base_name):
         if not schematic:
             schematic_doc = find_open_document(base_name, ("fsch", "sch"))
             if schematic_doc:
-                schematic = first_electronics_product(iter_document_products(schematic_doc), adsk.electron.Schematic.cast)
+                schematic = first_electronics_product(iter_document_products(schematic_doc), electron_cast("Schematic"))
 
         if not board:
             board_doc = find_open_document(base_name, ("fbrd", "brd"))
             if board_doc:
-                board = first_electronics_product(iter_document_products(board_doc), adsk.electron.Board.cast)
+                board = first_electronics_product(iter_document_products(board_doc), electron_cast("Board"))
 
         if not library:
             library_doc = find_open_document(base_name, ("flbr", "lbr"))
             if library_doc:
-                library = first_electronics_product(iter_document_products(library_doc), adsk.electron.Library.cast)
+                library = first_electronics_product(iter_document_products(library_doc), electron_cast("Library"))
 
         if not ecad_design:
             project_doc = find_open_document(base_name, ("fprj", "prj"))
             if project_doc:
-                ecad_design = first_electronics_product(iter_document_products(project_doc), adsk.electron.EcadDesign.cast)
-                ecad_document = ecad_document or first_electronics_product(iter_document_products(project_doc), adsk.electron.EcadDocument.cast)
+                ecad_design = first_electronics_product(iter_document_products(project_doc), electron_cast("EcadDesign"))
+                ecad_document = ecad_document or first_electronics_product(iter_document_products(project_doc), electron_cast("EcadDocument", "EcadDesignDocument", "SchematicDocument", "BoardDocument", "LibraryDocument"))
 
     if schematic and not board:
         try:
@@ -1917,25 +1946,25 @@ def serialize_electronics_document_summary(document):
     if not document or not HAS_ELECTRON_API:
         return None
 
-    ecad_design = safe_electron_cast(adsk.electron.EcadDesign.cast, document)
+    ecad_design = safe_electron_cast(electron_cast("EcadDesign"), document)
     if ecad_design:
         data = serialize_electronics_design_summary(ecad_design)
         data["entity_type"] = "EcadDesign"
         return data
 
-    schematic = safe_electron_cast(adsk.electron.Schematic.cast, document)
+    schematic = safe_electron_cast(electron_cast("Schematic"), document)
     if schematic:
         data = serialize_electronics_schematic_summary(schematic)
         data["entity_type"] = "Schematic"
         return data
 
-    board = safe_electron_cast(adsk.electron.Board.cast, document)
+    board = safe_electron_cast(electron_cast("Board"), document)
     if board:
         data = serialize_electronics_board_summary(board)
         data["entity_type"] = "Board"
         return data
 
-    library = safe_electron_cast(adsk.electron.Library.cast, document)
+    library = safe_electron_cast(electron_cast("Library"), document)
     if library:
         data = serialize_electronics_library_summary(library)
         data["entity_type"] = "Library"
@@ -2021,73 +2050,73 @@ def serialize_adsk_object(value, depth=0, max_depth=3, max_items=10):
         return serialize_sketch_entity(sketch_entity)
 
     if HAS_ELECTRON_API:
-        ecad_design = adsk.electron.EcadDesign.cast(value)
+        ecad_design = electron_cast("EcadDesign")(value)
         if ecad_design:
             data = serialize_electronics_design(ecad_design)
             data["entity_type"] = "EcadDesign"
             return data
 
-        schematic = adsk.electron.Schematic.cast(value)
+        schematic = electron_cast("Schematic")(value)
         if schematic:
             data = serialize_electronics_schematic(schematic)
             data["entity_type"] = "Schematic"
             return data
 
-        board = adsk.electron.Board.cast(value)
+        board = electron_cast("Board")(value)
         if board:
             data = serialize_electronics_board(board)
             data["entity_type"] = "Board"
             return data
 
-        library = adsk.electron.Library.cast(value)
+        library = electron_cast("Library")(value)
         if library:
             data = serialize_electronics_library(library)
             data["entity_type"] = "Library"
             return data
 
-        sheet = adsk.electron.Sheet.cast(value)
+        sheet = electron_cast("Sheet")(value)
         if sheet:
             data = serialize_electronics_sheet(sheet)
             data["entity_type"] = "Sheet"
             return data
 
-        part = adsk.electron.Part.cast(value)
+        part = electron_cast("Part")(value)
         if part:
             data = serialize_electronics_part(part)
             data["entity_type"] = "Part"
             return data
 
-        net = adsk.electron.Net.cast(value)
+        net = electron_cast("Net")(value)
         if net:
             data = serialize_electronics_net(net)
             data["entity_type"] = "Net"
             return data
 
-        element = adsk.electron.Element.cast(value)
+        element = electron_cast("Element")(value)
         if element:
             data = serialize_electronics_element(element)
             data["entity_type"] = "Element"
             return data
 
-        signal = adsk.electron.Signal.cast(value)
+        signal = electron_cast("Signal")(value)
         if signal:
             data = serialize_electronics_signal(signal)
             data["entity_type"] = "Signal"
             return data
 
-        device = adsk.electron.Device.cast(value)
+        device = electron_cast("Device")(value)
         if device:
             data = serialize_electronics_device(device)
             data["entity_type"] = "Device"
             return data
 
-        device_set = adsk.electron.DeviceSet.cast(value)
+        device_set = electron_cast("DeviceSet")(value)
         if device_set:
             data = serialize_electronics_device_set(device_set)
             data["entity_type"] = "DeviceSet"
             return data
 
-        electron_error = adsk.electron.Error.cast(value)
+        electron_error = electron_cast("Error")(value)
         if electron_error:
             data = serialize_electronics_error(electron_error)
             data["entity_type"] = "ElectronicsError"
@@ -3328,6 +3357,43 @@ def export_design_file_impl(format, filename="", component_name="", body_name=""
         return error_payload("Error exporting design file", exc)
 
 
+VIEW_ORIENTATIONS = {
+    "iso": "IsoTopRightViewOrientation",
+    "top": "TopViewOrientation",
+    "bottom": "BottomViewOrientation",
+    "front": "FrontViewOrientation",
+    "back": "BackViewOrientation",
+    "left": "LeftViewOrientation",
+    "right": "RightViewOrientation",
+}
+
+
+def capture_viewport_impl(width=1280, height=800, view="current", fit=False, filename=""):
+    """Save the active viewport to a PNG. Optionally switch to a standard view and fit first."""
+    try:
+        viewport = app.activeViewport
+        if not viewport:
+            raise RuntimeError("No active viewport")
+        view_key = (view or "current").lower()
+        if view_key != "current":
+            if view_key not in VIEW_ORIENTATIONS:
+                raise ValueError(f"Unsupported view: {view}. Use current or one of {sorted(VIEW_ORIENTATIONS)}")
+            camera = viewport.camera
+            camera.viewOrientation = getattr(adsk.core.ViewOrientations, VIEW_ORIENTATIONS[view_key])
+            camera.isFitView = True
+            viewport.camera = camera
+        elif fit:
+            viewport.fit()
+        viewport.refresh()
+        output_path = resolve_output_path(filename, "viewport_capture", ".png")
+        success = viewport.saveAsImageFile(str(output_path), int(width), int(height))
+        if not success:
+            raise RuntimeError("Fusion could not save the viewport image")
+        return {"success": True, "path": str(output_path), "width": int(width), "height": int(height), "view": view_key}
+    except Exception as exc:
+        return error_payload("Error capturing viewport", exc)
+
+
 def export_active_drawing_pdf_impl(filename=""):
     try:
         doc = app.activeDocument
@@ -4085,10 +4151,10 @@ def run_mcp_server():
         import mcp
         try:
             # mcp >= 2.0 renamed FastMCP to MCPServer.
-            from mcp.server.mcpserver import MCPServer as FastMCP
+            from mcp.server.mcpserver import MCPServer as FastMCP, Image as McpImage
         except ImportError:
             # mcp 1.x
-            from mcp.server.fastmcp import FastMCP
+            from mcp.server.fastmcp import FastMCP, Image as McpImage
         import uvicorn
         import threading
         
@@ -4390,6 +4456,18 @@ def run_mcp_server():
             return execute_on_fusion_thread(lambda: execute_text_command_impl(command))
 
         @fusion_mcp.tool()
+        def capture_viewport(width: int = 1280, height: int = 800, view: str = "current", fit: bool = False):
+            """Capture the active Fusion viewport and return it as a PNG image.
+
+            view: current, iso, top, bottom, front, back, left or right (standard views also fit the model).
+            fit: fit the model in the current view before capturing.
+            """
+            result = execute_on_fusion_thread(lambda: capture_viewport_impl(width, height, view, fit))
+            if not isinstance(result, dict) or not result.get("success"):
+                return result
+            return McpImage(path=result["path"])
+
+        @fusion_mcp.tool()
         def inspect_fusion_object(path: str = "root_component", include_private: bool = False, max_members: int = 200, include_values: bool = True) -> dict:
             """Inspect any live Fusion API object by Python path and list its members."""
             return execute_on_fusion_thread(lambda: inspect_fusion_object_impl(path, include_private, max_members, include_values))
@@ -4472,6 +4550,7 @@ def run_mcp_server():
             "activate_electronics_document": lambda params: activate_electronics_document(**params),
             "export_electronics_file": lambda params: export_electronics_file(**params),
             "execute_text_command": lambda params: execute_text_command(**params),
+            "capture_viewport": lambda params: call_fusion_api(lambda: capture_viewport_impl(**params)),
             "inspect_fusion_object": lambda params: inspect_fusion_object(**params),
             "execute_fusion_api": lambda params: execute_fusion_api(**params),
             "execute_electronics_api": lambda params: execute_electronics_api(**params),
