@@ -343,3 +343,11 @@ In practice, this means a Codex workflow can inspect existing Fusion Electronics
 
 - [Fusion 360 API: Creating a Script or Add-In](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/WritingDebugging_UM.htm)
 - [OpenAI Codex Help Center](https://help.openai.com/en/collections/14937394-codex)
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Poyraxx

@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an idea for Fusion MCP Server
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: "Tell us what you are trying to do in Autodesk Fusion and what is missing. Türkçe de yazabilirsiniz."
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: Which tool, resource or behavior would you like, and how should it work?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds
+      description: How do you do it today, for example with a generic tool or by hand?

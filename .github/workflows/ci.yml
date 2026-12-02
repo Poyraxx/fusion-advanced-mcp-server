@@ -1,0 +1,34 @@
+name: Python checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax check
+        run: python -m py_compile client.py install_mcp_for_fusion.py deploy_addin_to_fusion.py MCPserve/MCPserve.py MCPserve/commands/MCPServerCommand.py MCPserve/lib/fusionAddInUtils.py MCPserve/lib/stable_abi_fix.py
+      - name: MCP SDK compatibility
+        shell: bash
+        run: |
+          pip install "mcp[cli]" uvicorn
+          python - <<'EOF'
+          try:
+              from mcp.server.mcpserver import MCPServer as Server
+          except ImportError:
+              from mcp.server.fastmcp import FastMCP as Server
+          server = Server("ci")
+          app = server.streamable_http_app()
+          app.router.routes.extend(server.sse_app().routes)
+          print("Streamable HTTP and SSE app built with", Server.__name__)
+          EOF

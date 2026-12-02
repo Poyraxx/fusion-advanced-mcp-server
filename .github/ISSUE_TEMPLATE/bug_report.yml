@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting! Please fill in as much as you can. Türkçe de yazabilirsiniz."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead. Include the tool name and its arguments if a tool call failed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the MCPserve add-in in Fusion
+        2. Call create_new_sketch with plane XY
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Autodesk Fusion version
+      placeholder: "Fusion 2707.1.23 (Help > About)"
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      placeholder: "Claude Code, Codex, Cursor..."
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Windows and Python version
+      placeholder: "Windows 11, Fusion bundled Python 3.14"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: "Attach relevant files from mcp_comm/ (server_status.json, mcp_server_error.txt, mcp_runtime_install.log). Please remove personal information first."
