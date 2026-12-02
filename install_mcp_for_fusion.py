@@ -14,6 +14,10 @@ import ctypes
 import argparse
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "MCPserve" / "lib"))
+import stable_abi_fix  # noqa: E402
+
+
 def is_admin():
     """Check if the script is running with admin privileges"""
     try:
@@ -117,6 +121,9 @@ def install_mcp(python_path):
             print("Errors/Warnings:")
             print(result.stderr)
         
+        # Fusion's Python lacks python3.dll, which abi3 wheels (cryptography, used by mcp 2.x) need.
+        stable_abi_fix.ensure_python3_dll(python_path)
+
         # Verify installation - just check if we can import mcp without error
         verify = subprocess.run(
             [python_path, "-c", "import mcp, uvicorn; print('MCP and uvicorn installed successfully!')"],
@@ -239,8 +246,11 @@ def main(argv=None):
         print("  1. Run this script as administrator")
         print("  2. Or install manually with: '[Python Path]' -m pip install \"mcp[cli]\" uvicorn")
     
-    if sys.stdin.isatty():
-        input("\nPress Enter to exit...")
+    if not args.yes and sys.stdin.isatty():
+        try:
+            input("\nPress Enter to exit...")
+        except EOFError:
+            pass
 
     return 0 if failed_installs == 0 else 1
 

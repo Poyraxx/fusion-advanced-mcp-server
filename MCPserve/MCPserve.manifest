@@ -6,7 +6,7 @@
   "description": {
     "": "Runs a Fusion 360 MCP server that can be used by coding agents such as Codex."
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "runOnStartup": false,
   "supportedOS": "windows|mac",
   "editEnabled": true,

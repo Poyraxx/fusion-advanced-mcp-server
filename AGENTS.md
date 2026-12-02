@@ -20,9 +20,11 @@ This repository contains a Fusion 360 add-in that exposes a local MCP server for
 
 ## Communication model
 
-- Primary transport: HTTP SSE at `http://127.0.0.1:3000/sse`.
+- Primary transport: Streamable HTTP at `http://127.0.0.1:3000/mcp`.
+- Legacy transport: HTTP SSE at `http://127.0.0.1:3000/sse` (same server).
 - Fallback transport: files in `mcp_comm/`.
-- Keep both transports working when editing the server; the client depends on the file-based fallback for smoke tests.
+- Keep the server compatible with both `mcp` 1.x (`FastMCP`) and 2.x (`MCPServer`).
+- Keep all transports working when editing the server; the client depends on the file-based fallback for smoke tests.
 
 ## Common commands
 

@@ -12,6 +12,7 @@ Once the add-in is installed into Fusion 360's Add-Ins directory, it can run fro
 - `MCPserve/MCPserve.manifest`: Fusion 360 manifest file.
 - `client.py`: local test and smoke-test client for SSE and file-based communication.
 - `install_mcp_for_fusion.py`: helper that installs `mcp[cli]` and `uvicorn` into Fusion 360's bundled Python runtime.
+- `MCPserve/lib/stable_abi_fix.py`: provides `python3.dll` for Fusion's bundled Python so `abi3` packages load.
 - `deploy_addin_to_fusion.py`: helper that copies the add-in into Fusion 360's user Add-Ins folder.
 - `AGENTS.md`: development and validation guidance for coding agents.
 
@@ -40,14 +41,18 @@ The server exposes Fusion 360 data and modeling actions through MCP so an agent 
 
 ## Communication model
 
-The add-in exposes two communication paths:
+The add-in exposes three communication paths:
 
-1. HTTP SSE at `http://127.0.0.1:3000/sse`
-2. File-based fallback through `mcp_comm/`
+1. Streamable HTTP at `http://127.0.0.1:3000/mcp` (current MCP transport, recommended)
+2. Legacy HTTP SSE at `http://127.0.0.1:3000/sse`
+3. File-based fallback through `mcp_comm/`
 
-The SSE endpoint is the primary path. The file-based path is intentionally preserved for local testing, recovery scenarios, and clients that cannot attach directly to the HTTP endpoint.
+Both HTTP transports are served by the same server on port 3000. The file-based path is intentionally preserved for local testing, recovery scenarios, and clients that cannot attach directly to the HTTP endpoint.
 
 Recent stability improvements:
+
+- Compatible with the MCP Python SDK 2.x (`MCPServer`) as well as 1.x (`FastMCP`).
+- Fusion's bundled Python ships without `python3.dll`, so `abi3` wheels such as `cryptography` (required by `mcp` 2.x) fail with `DLL load failed`. The installer and the add-in now provide the matching `python3.dll` automatically (copied from a local CPython of the same minor version, or taken from the official python.org embeddable package).
 
 - File-based commands preserve the full `command_<id>.json` identifier, including IDs that contain underscores.
 - Fusion API work requested through MCP is marshaled onto Fusion's main thread instead of being executed directly from background monitor threads.
@@ -226,7 +231,24 @@ python client.py --wait-ready --test-connection
 python client.py --list-resources --list-tools --list-prompts
 ```
 
-For direct MCP use from Codex, the most important requirement is that Fusion 360 is open and the `MCPserve` add-in is running. After that, a client can connect directly to `http://127.0.0.1:3000/sse`.
+For direct MCP use from Codex, the most important requirement is that Fusion 360 is open and the `MCPserve` add-in is running. After that, a client can connect directly to `http://127.0.0.1:3000/mcp` (Streamable HTTP) or `http://127.0.0.1:3000/sse` (SSE).
+
+### Connecting MCP clients
+
+Claude Code:
+
+```powershell
+claude mcp add --transport http --scope user fusion http://127.0.0.1:3000/mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.fusion]
+url = "http://127.0.0.1:3000/mcp"
+```
+
+Any other client that supports remote MCP servers can use the same URL, or `http://127.0.0.1:3000/sse` if it only supports SSE.
 
 ## Client usage examples
 
@@ -306,6 +328,7 @@ In practice, this means a Codex workflow can inspect existing Fusion Electronics
 - If the add-in starts but the client cannot connect, inspect `mcp_comm/server_status.json` and `mcp_comm/mcp_server_error.txt`.
 - If the SSE endpoint is unavailable, use the file-based path from `client.py`.
 - If package imports fail inside Fusion, rerun `install_mcp_for_fusion.py` against Fusion's bundled Python.
+- If imports fail with `DLL load failed while importing _rust` (cryptography), `python3.dll` is missing next to Fusion's `python.exe`. Rerun `python install_mcp_for_fusion.py --yes`; it installs the matching `python3.dll`. Fusion updates replace the runtime folder, so rerun the installer after a Fusion update if the error comes back.
 - If the add-in reports missing packages on first run, wait for the automatic installer to finish and inspect `mcp_comm/mcp_runtime_install.log` for the exact `pip` output.
 - If the active document is a single-part design, component creation may be limited by Fusion 360 document rules.
 - If a needed feature is not covered by the fixed tools, use the generic bridge described above instead of treating it as unsupported.

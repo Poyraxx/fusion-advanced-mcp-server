@@ -22,6 +22,8 @@ import subprocess
 import importlib
 from pathlib import Path
 
+from ..lib import stable_abi_fix
+
 # Global variables
 app = adsk.core.Application.get()
 ui = app.userInterface
@@ -58,6 +60,7 @@ last_start_server_state = {
 SERVER_HOST = "127.0.0.1"
 SERVER_PORT = 3000
 SERVER_URL = f"http://{SERVER_HOST}:{SERVER_PORT}/sse"
+STREAMABLE_HTTP_URL = f"http://{SERVER_HOST}:{SERVER_PORT}/mcp"
 REQUIRED_RUNTIME_PACKAGES = ("mcp[cli]", "uvicorn")
 
 RESOURCE_URIS = [
@@ -3898,6 +3901,9 @@ def install_required_runtime_packages():
             "log_path": str(log_path),
         }
 
+    stable_abi_fix.ensure_python3_dll(python_executable, log=append_runtime_install_log)
+    stable_abi_fix.preload_python3_dll(python_executable)
+
     verify_result = run_runtime_install_command(
         [str(python_executable), "-c", "import mcp, uvicorn; print(mcp.__file__); print(uvicorn.__file__)"],
         timeout_seconds=120,
@@ -4017,21 +4023,33 @@ def schedule_runtime_package_install():
     }
 
 # Function to check if MCP package is installed
+def prepare_python_runtime():
+    """Make abi3 extension modules (e.g. cryptography, needed by mcp 2.x) loadable."""
+    try:
+        python_executable = find_fusion_python_executable()
+        if python_executable:
+            stable_abi_fix.ensure_python3_dll(python_executable, allow_download=False)
+            stable_abi_fix.preload_python3_dll(python_executable)
+    except Exception as exc:
+        print(f"Could not prepare python3.dll: {exc}")
+
+
 def check_mcp_installed():
     missing_packages = []
     refresh_import_caches_after_install()
+    prepare_python_runtime()
     
     try:
         import mcp
         print(f"Found MCP package at: {mcp.__file__}")
-    except ImportError as e:
+    except Exception as e:
         print(f"Error importing MCP package: {str(e)}")
         missing_packages.append(REQUIRED_RUNTIME_PACKAGES[0])
     
     try:
         import uvicorn
         print(f"Found uvicorn package at: {uvicorn.__file__}")
-    except ImportError as e:
+    except Exception as e:
         print(f"Error importing uvicorn package: {str(e)}")
         missing_packages.append(REQUIRED_RUNTIME_PACKAGES[1])
     
@@ -4041,12 +4059,36 @@ def check_mcp_installed():
     
     return True
 
+def build_http_app(fusion_mcp):
+    """Return a Starlette app exposing Streamable HTTP (/mcp) and SSE (/sse).
+
+    Works with both mcp 1.x (FastMCP) and mcp 2.x (MCPServer).
+    """
+    sse_app = fusion_mcp.sse_app()
+    if not hasattr(fusion_mcp, "streamable_http_app"):
+        return sse_app
+    try:
+        http_app = fusion_mcp.streamable_http_app()
+    except Exception as exc:
+        print(f"Streamable HTTP transport unavailable, serving SSE only: {exc}")
+        return sse_app
+    # The streamable app owns the session-manager lifespan, so mount SSE routes onto it.
+    http_app.router.routes.extend(sse_app.routes)
+    return http_app
+
+
 # Function to run MCP server
 def run_mcp_server():
     try:
         # Import required MCP modules
+        prepare_python_runtime()
         import mcp
-        from mcp.server.fastmcp import FastMCP
+        try:
+            # mcp >= 2.0 renamed FastMCP to MCPServer.
+            from mcp.server.mcpserver import MCPServer as FastMCP
+        except ImportError:
+            # mcp 1.x
+            from mcp.server.fastmcp import FastMCP
         import uvicorn
         import threading
         
@@ -4461,6 +4503,7 @@ def run_mcp_server():
                 "status": "running",
                 "started_at": time.ctime(),
                 "server_url": SERVER_URL,
+                "streamable_http_url": STREAMABLE_HTTP_URL,
                 "fusion_version": app.version,
                 "available_resources": RESOURCE_URIS,
                 "available_tools": [tool["name"] for tool in TOOL_METADATA],
@@ -4481,9 +4524,11 @@ def run_mcp_server():
         # Run the FastMCP server
         print("Starting MCP server using FastMCP with uvicorn")
         
-        # Get the Starlette app from the sse_app method
-        sse_app = fusion_mcp.sse_app()
-        
+        # Build one Starlette app that serves both transports:
+        #   - Streamable HTTP at /mcp (current MCP transport)
+        #   - legacy HTTP SSE at /sse + /messages/
+        sse_app = build_http_app(fusion_mcp)
+
         # Port and host for the server
         host = SERVER_HOST
         port = SERVER_PORT
@@ -4525,7 +4570,7 @@ def run_mcp_server():
         uvicorn_thread.daemon = True
         uvicorn_thread.start()
         
-        print(f"MCP server started at http://{host}:{port}/sse")
+        print(f"MCP server started at {STREAMABLE_HTTP_URL} (streamable HTTP) and {SERVER_URL} (SSE)")
         
         # Monitor for command files in a separate thread
         def file_monitor_thread():
